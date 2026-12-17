@@ -21,49 +21,23 @@ if (process.argv.length < 3) {
 
 const db = new Firestore();
 
-function writeToFirestore(records) {
-  const batchCommits = [];
-  let batch = db.batch();
-  records.forEach((record, i) => {
-    var docRef = db.collection("customers").doc(record.id);
-    batch.set(docRef, record);
-    if ((i + 1) % 500 === 0) {
-      console.log(`Writing record ${i + 1}`);
-      batchCommits.push(batch.commit());
-      batch = db.batch();
-    }
-  });
-  batchCommits.push(batch.commit());
-  return Promise.all(batchCommits);
-}
-
-function writeToDatabase(records) {
-  records.forEach((record, i) => {
-    console.log(
-      `ID: ${record.id} Email: ${record.email} Name: ${record.name} Phone: ${record.phone}`
-    );
-  });
-  return;
-}
+const { writeCustomers } = require("./batches");
 
 async function importCsv(csvFileName) {
   const fileContents = await readFile(csvFileName, "utf8");
   const records = await parse(fileContents, { columns: true });
-  try {
-    await writeToFirestore(records);
-    //await writeToDatabase(records);
-  } catch (e) {
-    console.error(e);
-    process.exit(1);
-  }
+  await writeCustomers(db, records);
   console.log(`Wrote ${records.length} records`);
   // A text log entry
-  success_message = `Success: importTestData - Wrote ${records.length} records`;
+  const success_message = `Success: importTestData - Wrote ${records.length} records`;
   const entry = log.entry(
     { resource: resource },
     { message: `${success_message}` }
   );
-  log.write([entry]);
+  await log.write([entry]);
 }
 
-importCsv(process.argv[2]).catch((e) => console.error(e));
+importCsv(process.argv[2]).catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});

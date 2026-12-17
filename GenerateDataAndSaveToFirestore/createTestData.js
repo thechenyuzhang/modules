@@ -1,4 +1,5 @@
 const fs = require("fs");
+const { randomUUID } = require("node:crypto");
 const faker = require("faker");
 const { Logging } = require("@google-cloud/logging");
 
@@ -19,19 +20,27 @@ function getRandomCustomerEmail(firstName, lastName) {
   return email.toLowerCase();
 }
 
+function csvField(value) {
+  return '"' + String(value).replace(/"/g, '""') + '"';
+}
+
 async function createTestData(recordCount) {
   const fileName = `customers_${recordCount}.csv`;
-  var f = fs.createWriteStream(fileName);
+  const f = fs.createWriteStream(fileName);
   f.write("id,name,email,phone\n");
   for (let i = 0; i < recordCount; i++) {
-    const id = faker.random.number();
+    const id = randomUUID();
     const firstName = faker.name.firstName();
     const lastName = faker.name.lastName();
     const name = `${firstName} ${lastName}`;
     const email = getRandomCustomerEmail(firstName, lastName);
     const phone = faker.phone.phoneNumber();
-    f.write(`${id},${name},${email},${phone}\n`);
+    f.write([id, name, email, phone].map(csvField).join(",") + "\n");
   }
+  await new Promise((resolve, reject) => {
+    f.once("error", reject);
+    f.end(resolve);
+  });
   console.log(`Created file ${fileName} containing ${recordCount} records.`);
   // A text log entry
   const success_message = `Success: createTestData - Created file ${fileName} containing ${recordCount} records.`;
@@ -43,14 +52,17 @@ async function createTestData(recordCount) {
       message: `${success_message}`,
     }
   );
-  log.write([entry]);
+  await log.write([entry]);
 }
 
-recordCount = parseInt(process.argv[2]);
-if (process.argv.length != 3 || recordCount < 1 || isNaN(recordCount)) {
+const recordCount = Number(process.argv[2]);
+if (process.argv.length !== 3 || recordCount < 1 || !Number.isSafeInteger(recordCount)) {
   console.error("Include the number of test data records to create. Example:");
   console.error("    node createTestData.js 100");
   process.exit(1);
 }
 
-createTestData(recordCount);
+createTestData(recordCount).catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});
